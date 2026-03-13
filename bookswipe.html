@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BookSwipe — Intercambia tus libros</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0c0a;
+    --surface: #181410;
+    --surface2: #221e19;
+    --surface3: #2e2820;
+    --accent: #e8a255;
+    --accent2: #c0392b;
+    --accent3: #6ab04c;
+    --text: #f0ebe3;
+    --text2: #a89880;
+    --text3: #6b5f52;
+    --border: #2e2820;
+    --card-w: 340px;
+    --card-h: 500px;
+    --radius: 18px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── NOISE TEXTURE ── */
+  body::before {
+    content:''; position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    opacity: .6;
+  }
+
+  /* ── TOP NAV ── */
+  nav {
+    position: sticky; top:0; z-index:100;
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 14px 24px;
+    background: rgba(14,12,10,.88);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .logo {
+    font-family:'Playfair Display',serif;
+    font-size:1.5rem; font-weight:900; font-style:italic;
+    color: var(--accent);
+    letter-spacing:-.02em;
+  }
+  .logo span { color: var(--text2); font-weight:400; }
+  .nav-tabs {
+    display:flex; gap:4px;
+  }
+  .nav-tab {
+    padding: 7px 16px; border-radius: 99px;
+    font-size:.82rem; font-weight:500; cursor:pointer;
+    color: var(--text2); border:1px solid transparent;
+    transition: all .2s;
+    background: none;
+  }
+  .nav-tab.active, .nav-tab:hover {
+    background: var(--surface2);
+    color: var(--text);
+    border-color: var(--border);
+  }
+  .nav-tab.active { color: var(--accent); border-color: var(--accent); }
+  .nav-right {
+    display:flex; align-items:center; gap:12px;
+  }
+  .avatar-btn {
+    width:36px; height:36px; border-radius:50%;
+    background: linear-gradient(135deg, var(--accent), #b87333);
+    border:2px solid var(--border); cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:.85rem; font-weight:700; color: #0e0c0a;
+  }
+  .notif-dot {
+    width:8px; height:8px; border-radius:50%;
+    background: var(--accent2); flex-shrink:0;
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .app { position:relative; z-index:1; }
+
+  /* ══════════════════════════════
+     SWIPE VIEW
+  ══════════════════════════════ */
+  #view-swipe {
+    display:flex; flex-direction:column; align-items:center;
+    padding: 24px 16px 40px;
+    gap: 24px;
+  }
+
+  /* filter bar */
+  .filter-bar {
+    display:flex; gap:8px; flex-wrap:wrap; justify-content:center;
+  }
+  .filter-pill {
+    padding: 6px 14px; border-radius:99px;
+    font-size:.78rem; font-weight:500; cursor:pointer;
+    background: var(--surface2); color: var(--text2);
+    border: 1px solid var(--border); transition: all .2s;
+  }
+  .filter-pill:hover { color:var(--text); border-color: var(--text3); }
+  .filter-pill.active {
+    background: var(--accent); color: #0e0c0a;
+    border-color: var(--accent); font-weight:700;
+  }
+
+  /* card stack */
+  .card-stack {
+    position:relative;
+    width: var(--card-w); height: var(--card-h);
+  }
+  .book-card {
+    position:absolute; inset:0;
+    border-radius: var(--radius);
+    overflow:hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: 0 20px 60px rgba(0,0,0,.6), 0 4px 16px rgba(0,0,0,.4);
+    cursor:grab;
+    transition: transform .15s ease, box-shadow .15s ease;
+    user-select:none;
+  }
+  .book-card:active { cursor:grabbing; }
+  .book-card.behind1 {
+    transform: translateY(8px) scale(.96);
+    z-index:1;
+    pointer-events:none;
+  }
+  .book-card.behind2 {
+    transform: translateY(16px) scale(.92);
+    z-index:0;
+    pointer-events:none;
+  }
+  .book-card.top { z-index:10; }
+
+  .book-card.swiping-right {
+    animation: swipeRight .38s ease forwards;
+  }
+  .book-card.swiping-left {
+    animation: swipeLeft .38s ease forwards;
+  }
+  @keyframes swipeRight {
+    to { transform: translateX(120%) rotate(20deg); opacity:0; }
+  }
+  @keyframes swipeLeft {
+    to { transform: translateX(-120%) rotate(-20deg); opacity:0; }
+  }
+
+  .card-cover {
+    width:100%; height:62%;
+    object-fit:cover; display:block;
+    background: var(--surface2);
+    position:relative;
+  }
+  .card-cover-img {
+    width:100%; height:100%;
+    object-fit:cover;
+    background: var(--surface3);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Playfair Display',serif;
+    font-size:2.5rem; font-style:italic; color:var(--text3);
+  }
+  .card-genre-badge {
+    position:absolute; top:12px; left:12px;
+    padding: 4px 10px; border-radius:99px;
+    font-size:.72rem; font-weight:700; letter-spacing:.06em;
+    text-transform:uppercase;
+    background: rgba(14,12,10,.75);
+    backdrop-filter:blur(8px);
+    border: 1px solid rgba(255,255,255,.1);
+    color: var(--text2);
+  }
+  .card-rank-badge {
+    position:absolute; top:12px; right:12px;
+    padding: 4px 10px; border-radius:99px;
+    font-size:.72rem; font-weight:700; letter-spacing:.06em;
+    text-transform:uppercase;
+    background: rgba(14,12,10,.75);
+    backdrop-filter:blur(8px);
+    border: 1px solid;
+  }
+  .rank-best { border-color: var(--accent); color: var(--accent); }
+  .rank-mid { border-color: var(--text3); color: var(--text2); }
+  .rank-low { border-color: var(--text3); color: var(--text3); }
+
+  /* condition bar */
+  .condition-bar-wrap {
+    position:absolute; bottom:0; left:0; right:0;
+    padding: 8px 14px 10px;
+    background: linear-gradient(transparent, rgba(14,12,10,.95));
+    display:flex; align-items:center; gap:8px;
+  }
+  .condition-label { font-size:.72rem; color:var(--text3); font-weight:500; white-space:nowrap; }
+  .condition-bar {
+    flex:1; height:5px; border-radius:3px;
+    background: var(--surface3); overflow:hidden;
+  }
+  .condition-fill {
+    height:100%; border-radius:3px;
+    transition: width .5s;
+  }
+  .condition-score { font-size:.75rem; font-weight:700; font-family:'DM Mono',monospace; }
+
+  .card-info {
+    padding: 14px 16px 0;
+  }
+  .card-title {
+    font-family:'Playfair Display',serif;
+    font-size:1.18rem; font-weight:700; line-height:1.2;
+    color:var(--text);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .card-author {
+    font-size:.8rem; color:var(--text2); margin-top:3px;
+  }
+  .card-owner {
+    display:flex; align-items:center; gap:8px;
+    margin-top:10px; padding-top:10px;
+    border-top: 1px solid var(--border);
+  }
+  .owner-avatar {
+    width:28px; height:28px; border-radius:50%;
+    background: linear-gradient(135deg, #6ab04c, #1e8449);
+    font-size:.72rem; font-weight:700; color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    flex-shrink:0;
+  }
+  .owner-info { flex:1; }
+  .owner-name { font-size:.78rem; font-weight:500; color:var(--text); }
+  .owner-location { font-size:.7rem; color:var(--text3); }
+  .card-desc {
+    font-size:.78rem; color:var(--text2); margin-top:8px;
+    line-height:1.5;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    overflow:hidden;
+  }
+
+  /* like/dislike overlays */
+  .overlay-like, .overlay-pass {
+    position:absolute; top:24px;
+    padding: 6px 14px; border-radius:8px;
+    font-family:'Playfair Display',serif;
+    font-size:1.4rem; font-weight:900; font-style:italic;
+    letter-spacing:.04em;
+    opacity:0; transition:opacity .15s;
+    pointer-events:none;
+  }
+  .overlay-like {
+    left:20px;
+    border: 3px solid var(--accent3);
+    color: var(--accent3);
+    transform: rotate(-12deg);
+  }
+  .overlay-pass {
+    right:20px;
+    border: 3px solid var(--accent2);
+    color: var(--accent2);
+    transform: rotate(12deg);
+  }
+
+  /* action buttons */
+  .action-btns {
+    display:flex; gap:16px; align-items:center;
+  }
+  .action-btn {
+    border:none; border-radius:50%; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-size:1.3rem; transition: transform .15s, box-shadow .15s;
+    flex-shrink:0;
+  }
+  .action-btn:hover { transform:scale(1.12); }
+  .btn-pass {
+    width:56px; height:56px;
+    background: var(--surface2);
+    border:2px solid var(--accent2);
+    color: var(--accent2);
+  }
+  .btn-swap {
+    width:70px; height:70px;
+    background: linear-gradient(135deg, var(--accent), #b87333);
+    color: #0e0c0a;
+    box-shadow: 0 6px 24px rgba(232,162,85,.4);
+  }
+  .btn-like {
+    width:56px; height:56px;
+    background: var(--surface2);
+    border:2px solid var(--accent3);
+    color: var(--accent3);
+  }
+
+  /* ══════════════════════════════
+     MATCHES VIEW
+  ══════════════════════════════ */
+  #view-matches {
+    display:none;
+    padding:24px;
+    max-width:700px; margin:0 auto;
+    gap:16px;
+    flex-direction:column;
+  }
+  .matches-header {
+    font-family:'Playfair Display',serif;
+    font-size:1.8rem; font-style:italic; font-weight:700;
+    color:var(--text);
+    border-bottom:1px solid var(--border);
+    padding-bottom:14px;
+  }
+  .matches-header span { color:var(--accent); }
+  .match-card {
+    display:flex; gap:14px; align-items:center;
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:14px; padding:14px;
+    transition: border-color .2s, background .2s;
+    cursor:pointer;
+  }
+  .match-card:hover { border-color:var(--accent); background:var(--surface2); }
+  .match-book-cover {
+    width:60px; height:80px; border-radius:8px;
+    background:var(--surface3); overflow:hidden; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    font-size:1.4rem; font-family:'Playfair Display',serif;
+    font-style:italic; color:var(--text3);
+  }
+  .match-info { flex:1; }
+  .match-title { font-family:'Playfair Display',serif; font-size:1rem; font-weight:700; }
+  .match-user { font-size:.8rem; color:var(--text2); margin-top:3px; }
+  .match-status {
+    font-size:.72rem; font-weight:600; letter-spacing:.06em;
+    text-transform:uppercase;
+    padding:4px 10px; border-radius:99px; border:1px solid;
+  }
+  .status-new { color:var(--accent3); border-color:var(--accent3); }
+  .status-chat { color:var(--accent); border-color:var(--accent); }
+
+  /* ══════════════════════════════
+     EXPLORE VIEW
+  ══════════════════════════════ */
+  #view-explore {
+    display:none;
+    padding:24px;
+    max-width:900px; margin:0 auto;
+    flex-direction:column; gap:20px;
+  }
+  .explore-filters {
+    display:flex; gap:10px; flex-wrap:wrap;
+  }
+  .sort-select {
+    padding:8px 14px; border-radius:8px;
+    background: var(--surface2); color:var(--text);
+    border:1px solid var(--border); font-size:.83rem;
+    font-family:'DM Sans',sans-serif; cursor:pointer;
+    outline:none;
+  }
+  .sort-select:focus { border-color:var(--accent); }
+  .books-grid {
+    display:grid; grid-template-columns:repeat(auto-fill, minmax(200px,1fr));
+    gap:16px;
+  }
+  .grid-book-card {
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:14px; overflow:hidden; cursor:pointer;
+    transition: transform .2s, border-color .2s, box-shadow .2s;
+  }
+  .grid-book-card:hover {
+    transform:translateY(-4px);
+    border-color:var(--accent);
+    box-shadow:0 12px 32px rgba(0,0,0,.5);
+  }
+  .grid-cover {
+    height:160px; background:var(--surface2);
+    display:flex; align-items:center; justify-content:center;
+    font-size:2.2rem; font-family:'Playfair Display',serif;
+    font-style:italic; color:var(--text3);
+    position:relative;
+  }
+  .grid-info { padding:12px; }
+  .grid-title {
+    font-family:'Playfair Display',serif;
+    font-size:.95rem; font-weight:700;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .grid-author { font-size:.75rem; color:var(--text2); margin-top:2px; }
+  .grid-meta { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .grid-pill {
+    font-size:.68rem; padding:3px 8px; border-radius:99px;
+    background:var(--surface2); color:var(--text3);
+  }
+
+  /* ══════════════════════════════
+     MATCH POPUP
+  ══════════════════════════════ */
+  .match-popup {
+    position:fixed; inset:0; z-index:1000;
+    background:rgba(0,0,0,.85); backdrop-filter:blur(8px);
+    display:none; align-items:center; justify-content:center;
+  }
+  .match-popup.show { display:flex; }
+  .popup-box {
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:24px; padding:40px 32px;
+    text-align:center; max-width:380px; width:90%;
+    box-shadow:0 24px 80px rgba(0,0,0,.8);
+    animation:popIn .35s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  @keyframes popIn {
+    from { transform:scale(.7) translateY(40px); opacity:0; }
+    to { transform:scale(1) translateY(0); opacity:1; }
+  }
+  .popup-title {
+    font-family:'Playfair Display',serif;
+    font-size:2.2rem; font-weight:900; font-style:italic;
+    background:linear-gradient(135deg, var(--accent), #f5cda0);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    margin-bottom:4px;
+  }
+  .popup-subtitle { font-size:.9rem; color:var(--text2); margin-bottom:24px; }
+  .popup-books {
+    display:flex; gap:16px; justify-content:center; margin-bottom:24px;
+  }
+  .popup-book-thumb {
+    width:80px; height:110px; border-radius:10px;
+    background:var(--surface2); border:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center;
+    font-size:2rem; font-family:'Playfair Display',serif;
+    font-style:italic; color:var(--text3);
+  }
+  .popup-actions { display:flex; gap:10px; }
+  .popup-btn {
+    flex:1; padding:12px; border-radius:12px;
+    font-size:.9rem; font-weight:600; cursor:pointer;
+    border:none; transition:all .2s;
+  }
+  .popup-btn-primary {
+    background:linear-gradient(135deg, var(--accent), #b87333);
+    color:#0e0c0a;
+  }
+  .popup-btn-primary:hover { transform:translateY(-2px); box-shadow:0 6px 20px rgba(232,162,85,.4); }
+  .popup-btn-secondary {
+    background:var(--surface2); color:var(--text2);
+    border:1px solid var(--border);
+  }
+
+  /* ══════════════════════════════
+     EMPTY STATE
+  ══════════════════════════════ */
+  .empty-state {
+    text-align:center; padding:60px 20px;
+    display:none;
+  }
+  .empty-icon { font-size:3.5rem; margin-bottom:16px; }
+  .empty-title {
+    font-family:'Playfair Display',serif;
+    font-size:1.6rem; font-weight:700; font-style:italic;
+    color:var(--text2); margin-bottom:8px;
+  }
+  .empty-sub { font-size:.88rem; color:var(--text3); }
+
+  /* ══════════════════════════════
+     SCROLLBAR
+  ══════════════════════════════ */
+  ::-webkit-scrollbar { width:6px; }
+  ::-webkit-scrollbar-track { background:var(--bg); }
+  ::-webkit-scrollbar-thumb { background:var(--surface3); border-radius:3px; }
+
+  /* ── TOAST ── */
+  .toast {
+    position:fixed; bottom:80px; left:50%; transform:translateX(-50%) translateY(20px);
+    background:var(--surface2); border:1px solid var(--border);
+    padding:10px 20px; border-radius:99px;
+    font-size:.83rem; color:var(--text2); font-weight:500;
+    opacity:0; transition:all .3s; pointer-events:none; z-index:500;
+    white-space:nowrap;
+  }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+  @media(max-width:480px) {
+    :root { --card-w:90vw; --card-h:480px; }
+    .nav-tabs { gap:2px; }
+    .nav-tab { padding:6px 10px; font-size:.75rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="logo">Book<span>Swipe</span></div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showView('swipe',this)">✦ Descubrir</button>
+    <button class="nav-tab" onclick="showView('matches',this)">💬 Matches <span id="match-count" style="background:var(--accent);color:#0e0c0a;border-radius:99px;padding:1px 6px;font-size:.7rem;margin-left:2px">3</span></button>
+    <button class="nav-tab" onclick="showView('explore',this)">📚 Explorar</button>
+  </div>
+  <div class="nav-right">
+    <div class="notif-dot"></div>
+    <div class="avatar-btn">A</div>
+  </div>
+</nav>
+
+<div class="app">
+
+<!-- ═══════════ SWIPE VIEW ═══════════ -->
+<div id="view-swipe">
+  <div class="filter-bar">
+    <button class="filter-pill active" onclick="filterGenre(this,'all')">Todos</button>
+    <button class="filter-pill" onclick="filterGenre(this,'ficcion')">Ficción</button>
+    <button class="filter-pill" onclick="filterGenre(this,'clasica')">Literatura Clásica</button>
+    <button class="filter-pill" onclick="filterGenre(this,'autoayuda')">Autoayuda</button>
+    <button class="filter-pill" onclick="filterGenre(this,'terror')">Terror</button>
+    <button class="filter-pill" onclick="filterGenre(this,'ciencia')">Ciencia</button>
+    <button class="filter-pill" onclick="filterGenre(this,'fantasia')">Fantasía</button>
+  </div>
+
+  <div class="card-stack" id="card-stack">
+    <!-- generated by JS -->
+  </div>
+
+  <div class="empty-state" id="empty-swipe">
+    <div class="empty-icon">📖</div>
+    <div class="empty-title">¡Eso es todo por ahora!</div>
+    <div class="empty-sub">Has visto todos los libros disponibles.<br>Vuelve más tarde para nuevos títulos.</div>
+  </div>
+
+  <div class="action-btns" id="action-btns">
+    <button class="action-btn btn-pass" onclick="swipe('left')" title="Pasar">✕</button>
+    <button class="action-btn btn-swap" onclick="swipe('right')" title="¡Quiero intercambiar!">⇄</button>
+    <button class="action-btn btn-like" onclick="swipe('like')" title="Me interesa">♥</button>
+  </div>
+</div>
+
+<!-- ═══════════ MATCHES VIEW ═══════════ -->
+<div id="view-matches">
+  <div class="matches-header">Tus <span>Matches</span></div>
+  <div id="matches-list">
+    <!-- generated by JS -->
+  </div>
+</div>
+
+<!-- ═══════════ EXPLORE VIEW ═══════════ -->
+<div id="view-explore">
+  <div class="explore-filters">
+    <select class="sort-select" id="sort-select" onchange="renderExplore()">
+      <option value="all">⭐ Todos los libros</option>
+      <option value="bestseller">🏆 Best Sellers</option>
+      <option value="mid">📘 Importancia Media</option>
+      <option value="low">📗 Menos Influyentes</option>
+    </select>
+    <select class="sort-select" id="genre-select" onchange="renderExplore()">
+      <option value="all">📚 Todos los géneros</option>
+      <option value="ficcion">Ficción</option>
+      <option value="clasica">Literatura Clásica</option>
+      <option value="autoayuda">Autoayuda</option>
+      <option value="terror">Terror</option>
+      <option value="ciencia">Ciencia</option>
+      <option value="fantasia">Fantasía</option>
+    </select>
+  </div>
+  <div class="books-grid" id="books-grid"></div>
+</div>
+
+</div><!-- /app -->
+
+<!-- MATCH POPUP -->
+<div class="match-popup" id="match-popup">
+  <div class="popup-box">
+    <div class="popup-title">¡Es un Match!</div>
+    <div class="popup-subtitle" id="popup-subtitle">También quiere intercambiar contigo</div>
+    <div class="popup-books" id="popup-books"></div>
+    <div class="popup-actions">
+      <button class="popup-btn popup-btn-primary" onclick="closePopup()">💬 Enviar mensaje</button>
+      <button class="popup-btn popup-btn-secondary" onclick="closePopup()">Seguir buscando</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── DATA ───────────────────────────────────────────────────────────
+const BOOKS = [
+  {
+    id:1, emoji:'📕', title:'Cien años de soledad', author:'Gabriel García Márquez',
+    genre:'clasica', rank:'bestseller',
+    owner:'Camila R.', ownerCity:'Santiago, CL', ownerAvatar:'C',
+    condition:9, desc:'Primera edición en tapa dura. Algunas páginas ligeramente amarillas pero en excelente estado.',
+    bg:'#2a1a0e'
+  },
+  {
+    id:2, emoji:'📗', title:'El alquimista', author:'Paulo Coelho',
+    genre:'autoayuda', rank:'bestseller',
+    owner:'Diego M.', ownerCity:'Valparaíso, CL', ownerAvatar:'D',
+    condition:7, desc:'Edición de bolsillo. Subrayado en algunas partes con lápiz. Muy buen estado general.',
+    bg:'#0e2a1a'
+  },
+  {
+    id:3, emoji:'📘', title:'1984', author:'George Orwell',
+    genre:'ficcion', rank:'bestseller',
+    owner:'Laura V.', ownerCity:'Concepción, CL', ownerAvatar:'L',
+    condition:8, desc:'Traducción al español de Raúl Capitán. Sin notas ni subrayados.',
+    bg:'#0e1a2a'
+  },
+  {
+    id:4, emoji:'📙', title:'Cosmos', author:'Carl Sagan',
+    genre:'ciencia', rank:'mid',
+    owner:'Tomás P.', ownerCity:'Temuco, CL', ownerAvatar:'T',
+    condition:6, desc:'Con fotos a color. Pequeñas manchas en la portada. Contenido impecable.',
+    bg:'#1a1a2a'
+  },
+  {
+    id:5, emoji:'📕', title:'It', author:'Stephen King',
+    genre:'terror', rank:'mid',
+    owner:'Valentina C.', ownerCity:'Antofagasta, CL', ownerAvatar:'V',
+    condition:5, desc:'Versión completa, tapa blanda. Algunas páginas dobladas en las esquinas. Usado pero legible.',
+    bg:'#2a0e0e'
+  },
+  {
+    id:6, emoji:'📗', title:'El nombre del viento', author:'Patrick Rothfuss',
+    genre:'fantasia', rank:'mid',
+    owner:'Andrés T.', ownerCity:'La Serena, CL', ownerAvatar:'A',
+    condition:9, desc:'Como nuevo. Solo leído una vez. Edición especial de tapa dura.',
+    bg:'#1a2a0e'
+  },
+  {
+    id:7, emoji:'📘', title:'Hábitos atómicos', author:'James Clear',
+    genre:'autoayuda', rank:'bestseller',
+    owner:'Sofía L.', ownerCity:'Viña del Mar, CL', ownerAvatar:'S',
+    condition:8, desc:'Con marcadores y notas al margen. Muy completo y enriquecido con apuntes propios.',
+    bg:'#1a2a2a'
+  },
+  {
+    id:8, emoji:'📙', title:'Fundación', author:'Isaac Asimov',
+    genre:'ficcion', rank:'mid',
+    owner:'Martín F.', ownerCity:'Rancagua, CL', ownerAvatar:'M',
+    condition:7, desc:'Primera novela de la trilogía. Excelente estado. Edición especial del 50° aniversario.',
+    bg:'#2a1a2a'
+  },
+  {
+    id:9, emoji:'📕', title:'El proceso', author:'Franz Kafka',
+    genre:'clasica', rank:'low',
+    owner:'Isabella Q.', ownerCity:'Iquique, CL', ownerAvatar:'I',
+    condition:4, desc:'Edición muy antigua. Páginas con desgaste. Para lectores que aprecian la historia del libro.',
+    bg:'#1a1a1a'
+  },
+  {
+    id:10, emoji:'📗', title:'Mindset', author:'Carol S. Dweck',
+    genre:'autoayuda', rank:'low',
+    owner:'Rodrigo N.', ownerCity:'Puerto Montt, CL', ownerAvatar:'R',
+    condition:6, desc:'Edición de bolsillo. Algunas páginas subrayadas con resaltador amarillo.',
+    bg:'#0e2a2a'
+  },
+];
+
+const CONDITION_COLORS = {
+  high:'#6ab04c', mid:'#e8a255', low:'#c0392b'
+};
+const RANK_LABELS = { bestseller:'⭐ Best Seller', mid:'📘 Influyente', low:'📗 Casual' };
+
+let queue = [...BOOKS];
+let currentFilter = 'all';
+let matches = [];
+let swipeActive = false;
+let startX = 0, currentX = 0;
+
+// ─── HELPERS ────────────────────────────────────────────────────────
+function condColor(n) {
+  if(n>=7) return CONDITION_COLORS.high;
+  if(n>=4) return CONDITION_COLORS.mid;
+  return CONDITION_COLORS.low;
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+function showView(v, btn) {
+  document.querySelectorAll('[id^=view-]').forEach(el=>el.style.display='none');
+  document.querySelectorAll('.nav-tab').forEach(el=>el.classList.remove('active'));
+  const el = document.getElementById('view-'+v);
+  el.style.display='flex';
+  btn.classList.add('active');
+  if(v==='matches') renderMatches();
+  if(v==='explore') renderExplore();
+}
+
+// ─── CARDS ──────────────────────────────────────────────────────────
+function buildCard(book, cls='') {
+  const c = document.createElement('div');
+  c.className = 'book-card ' + cls;
+  c.dataset.id = book.id;
+
+  const condFill = book.condition * 10;
+  const cc = condColor(book.condition);
+  const rkClass = book.rank==='bestseller'?'rank-best':book.rank==='mid'?'rank-mid':'rank-low';
+
+  c.innerHTML = `
+    <div class="card-cover">
+      <div class="card-cover-img" style="background:${book.bg}">${book.emoji}</div>
+      <span class="card-genre-badge">${book.genre.charAt(0).toUpperCase()+book.genre.slice(1)}</span>
+      <span class="card-rank-badge ${rkClass}">${RANK_LABELS[book.rank]}</span>
+      <div class="condition-bar-wrap">
+        <span class="condition-label">Estado</span>
+        <div class="condition-bar"><div class="condition-fill" style="width:${condFill}%;background:${cc}"></div></div>
+        <span class="condition-score" style="color:${cc}">${book.condition}/10</span>
+      </div>
+    </div>
+    <div class="card-info">
+      <div class="card-title">${book.title}</div>
+      <div class="card-author">${book.author}</div>
+      <div class="card-owner">
+        <div class="owner-avatar">${book.ownerAvatar}</div>
+        <div class="owner-info">
+          <div class="owner-name">${book.owner}</div>
+          <div class="owner-location">📍 ${book.ownerCity}</div>
+        </div>
+      </div>
+      <div class="card-desc">${book.desc}</div>
+    </div>
+    <div class="overlay-like">SWAP ✓</div>
+    <div class="overlay-pass">PASAR ✕</div>
+  `;
+
+  // drag handlers
+  c.addEventListener('mousedown', dragStart);
+  c.addEventListener('touchstart', dragStart, {passive:true});
+
+  return c;
+}
+
+function renderStack() {
+  const stack = document.getElementById('card-stack');
+  const empty = document.getElementById('empty-swipe');
+  const btns  = document.getElementById('action-btns');
+  stack.innerHTML='';
+
+  const filtered = currentFilter==='all' ? queue : queue.filter(b=>b.genre===currentFilter);
+
+  if(filtered.length===0) {
+    stack.style.display='none';
+    empty.style.display='block';
+    btns.style.display='none';
+    return;
+  }
+  stack.style.display='block';
+  empty.style.display='none';
+  btns.style.display='flex';
+
+  const show = filtered.slice(0,3);
+  show.forEach((book,i)=>{
+    const cls = i===0?'top':i===1?'behind1':'behind2';
+    stack.appendChild(buildCard(book,cls));
+  });
+}
+
+// ─── DRAG / SWIPE ───────────────────────────────────────────────────
+function dragStart(e) {
+  const card = document.querySelector('.book-card.top');
+  if(!card) return;
+  startX = (e.touches?e.touches[0].clientX:e.clientX);
+  currentX = startX;
+  document.addEventListener('mousemove', dragMove);
+  document.addEventListener('mouseup', dragEnd);
+  document.addEventListener('touchmove', dragMove, {passive:true});
+  document.addEventListener('touchend', dragEnd);
+}
+
+function dragMove(e) {
+  const card = document.querySelector('.book-card.top');
+  if(!card) return;
+  currentX = e.touches?e.touches[0].clientX:e.clientX;
+  const dx = currentX - startX;
+  const rot = dx * 0.08;
+  card.style.transform = `translateX(${dx}px) rotate(${rot}deg)`;
+
+  const like = card.querySelector('.overlay-like');
+  const pass = card.querySelector('.overlay-pass');
+  like.style.opacity = Math.max(0, dx/80);
+  pass.style.opacity = Math.max(0, -dx/80);
+}
+
+function dragEnd(e) {
+  document.removeEventListener('mousemove', dragMove);
+  document.removeEventListener('mouseup', dragEnd);
+  document.removeEventListener('touchmove', dragMove);
+  document.removeEventListener('touchend', dragEnd);
+
+  const card = document.querySelector('.book-card.top');
+  if(!card) return;
+  const dx = currentX - startX;
+  card.style.transform='';
+  card.querySelector('.overlay-like').style.opacity=0;
+  card.querySelector('.overlay-pass').style.opacity=0;
+
+  if(dx > 80) swipe('right');
+  else if(dx < -80) swipe('left');
+}
+
+function swipe(dir) {
+  if(swipeActive) return;
+  const filtered = currentFilter==='all'?queue:queue.filter(b=>b.genre===currentFilter);
+  if(!filtered.length) return;
+
+  const book = filtered[0];
+  const card = document.querySelector('.book-card.top');
+  if(!card) return;
+
+  swipeActive=true;
+
+  if(dir==='right'||dir==='like') {
+    card.classList.add('swiping-right');
+    // random match ~40%
+    if(Math.random()<0.4) {
+      setTimeout(()=>showMatch(book), 400);
+    } else {
+      showToast(dir==='like'?'❤️ Agregado a favoritos':'📬 Solicitud enviada a '+book.owner);
+    }
+  } else {
+    card.classList.add('swiping-left');
+    showToast('Pasando...');
+  }
+
+  queue = queue.filter(b=>b.id!==book.id);
+
+  setTimeout(()=>{
+    swipeActive=false;
+    renderStack();
+  }, 400);
+}
+
+function showMatch(book) {
+  const myBook = BOOKS[Math.floor(Math.random()*BOOKS.length)];
+  matches.push({book, myBook, status:'new', date:new Date()});
+  document.getElementById('match-count').textContent = matches.length;
+
+  document.getElementById('popup-subtitle').textContent =
+    `${book.owner} también quiere intercambiar contigo`;
+  document.getElementById('popup-books').innerHTML = `
+    <div class="popup-book-thumb" style="background:${myBook.bg}">${myBook.emoji}</div>
+    <div style="font-size:2rem;align-self:center;color:var(--accent)">⇄</div>
+    <div class="popup-book-thumb" style="background:${book.bg}">${book.emoji}</div>
+  `;
+  document.getElementById('match-popup').classList.add('show');
+}
+function closePopup() {
+  document.getElementById('match-popup').classList.remove('show');
+}
+
+// ─── GENRE FILTER ───────────────────────────────────────────────────
+function filterGenre(el, genre) {
+  currentFilter=genre;
+  document.querySelectorAll('.filter-pill').forEach(p=>p.classList.remove('active'));
+  el.classList.add('active');
+  queue = [...BOOKS];
+  renderStack();
+}
+
+// ─── MATCHES VIEW ───────────────────────────────────────────────────
+const SEED_MATCHES = [
+  {book:BOOKS[0], myBook:BOOKS[2], status:'chat'},
+  {book:BOOKS[3], myBook:BOOKS[6], status:'chat'},
+  {book:BOOKS[5], myBook:BOOKS[1], status:'new'},
+];
+function renderMatches() {
+  const all = [...SEED_MATCHES, ...matches];
+  const list = document.getElementById('matches-list');
+  if(!all.length) {
+    list.innerHTML='<div style="color:var(--text3);text-align:center;padding:40px;font-style:italic">Aún no tienes matches. ¡Sigue explorando!</div>';
+    return;
+  }
+  list.innerHTML = all.map(m=>`
+    <div class="match-card" onclick="showToast('💬 Chat próximamente...')">
+      <div class="match-book-cover" style="background:${m.book.bg}">${m.book.emoji}</div>
+      <div class="match-info">
+        <div class="match-title">${m.book.title}</div>
+        <div class="match-user">👤 ${m.book.owner} · 📍 ${m.book.ownerCity}</div>
+        <div style="font-size:.75rem;color:var(--text3);margin-top:4px">
+          Tu libro: <em>${m.myBook.title}</em>
+        </div>
+      </div>
+      <span class="match-status ${m.status==='new'?'status-new':'status-chat'}">
+        ${m.status==='new'?'Nuevo':'Chat'}
+      </span>
+    </div>
+  `).join('');
+}
+
+// ─── EXPLORE VIEW ───────────────────────────────────────────────────
+function renderExplore() {
+  const sort  = document.getElementById('sort-select').value;
+  const genre = document.getElementById('genre-select').value;
+
+  let books = [...BOOKS];
+  if(genre!=='all') books = books.filter(b=>b.genre===genre);
+  if(sort!=='all') books = books.filter(b=>b.rank===sort);
+
+  const grid = document.getElementById('books-grid');
+  if(!books.length) {
+    grid.innerHTML='<div style="color:var(--text3);font-style:italic;padding:20px">No hay libros para estos filtros.</div>';
+    return;
+  }
+  grid.innerHTML = books.map(b=>`
+    <div class="grid-book-card" onclick="showToast('📖 '+b.title+' — Ver detalle próximamente')">
+      <div class="grid-cover" style="background:${b.bg}">${b.emoji}</div>
+      <div class="grid-info">
+        <div class="grid-title">${b.title}</div>
+        <div class="grid-author">${b.author}</div>
+        <div class="grid-meta">
+          <span class="grid-pill" style="color:${condColor(b.condition)}">${b.condition}/10</span>
+          <span class="grid-pill">${b.genre}</span>
+          <span class="grid-pill">${RANK_LABELS[b.rank].split(' ').slice(1).join(' ')}</span>
+        </div>
+        <div style="font-size:.72rem;color:var(--text3);margin-top:6px">👤 ${b.owner}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ─── INIT ────────────────────────────────────────────────────────────
+renderStack();
+</script>
+</body>
+</html>
